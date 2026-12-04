@@ -1,0 +1,35 @@
+# Classroom + Gmail MCP + Caddy (secret-path auth) in one container for Northflank.
+# Build context = repo root of classroom-mcp.
+FROM caddy:2-alpine AS caddybin
+
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MCP_HOST=127.0.0.1 \
+    MCP_PORT=8765 \
+    XDG_CONFIG_HOME=/app/.caddy \
+    XDG_DATA_HOME=/app/.caddy
+
+WORKDIR /app
+
+COPY --from=caddybin /usr/bin/caddy /usr/local/bin/caddy
+
+COPY northflank/requirements.txt ./northflank/requirements.txt
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r ./northflank/requirements.txt
+
+COPY classroom_mcp.py ./
+COPY northflank/http_server.py ./northflank/http_server.py
+COPY northflank/Caddyfile /etc/caddy/Caddyfile
+COPY northflank/entrypoint.sh /usr/local/bin/entrypoint.sh
+
+RUN python -c "import northflank.http_server as s; s.create_app()" && \
+    chmod +x /usr/local/bin/entrypoint.sh && \
+    useradd -m -u 1000 appuser && \
+    mkdir -p /app/.caddy && \
+    chown -R appuser:appuser /app
+
+USER appuser
+EXPOSE 8080
+CMD ["/usr/local/bin/entrypoint.sh"]
